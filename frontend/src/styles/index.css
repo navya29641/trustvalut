@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background: radial-gradient(circle at 15% 10%, rgba(109, 40, 217, 0.16), transparent 40%),
+      radial-gradient(circle at 85% 20%, rgba(56, 189, 248, 0.08), transparent 35%),
+      #060919;
+    min-height: 100vh;
+  }
+}
+
+.glass-panel {
+  background: linear-gradient(145deg, rgba(17, 24, 54, 0.78), rgba(11, 16, 38, 0.88));
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.glass-card {
+  background: linear-gradient(160deg, rgba(22, 31, 68, 0.68), rgba(11, 16, 38, 0.82));
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(139, 92, 246, 0.18);
+}
