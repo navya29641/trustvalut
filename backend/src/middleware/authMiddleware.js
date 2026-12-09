@@ -15,7 +15,7 @@ export function getCookieOptions() {
   const secure = process.env.COOKIE_SECURE
     ? process.env.COOKIE_SECURE === 'true'
     : isProd;
-  const sameSite = process.env.COOKIE_SAME_SITE || (isProd && secure ? 'none' : 'lax');
+  const sameSite = process.env.COOKIE_SAME_SITE || 'lax';
 
   return {
     httpOnly: true,

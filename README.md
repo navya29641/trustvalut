@@ -187,17 +187,13 @@ npm test
 2. Create the private Supabase bucket `trustvault-private`.
 3. Run `DATABASE_URL=... npm run migrate` from `backend/`.
 
-### 2. Backend on Render
-- Use the included `render.yaml` or create a Web Service rooted at `backend/`:
-  - Build command: `npm install`
+### 2. Single-Domain Deployment on Render (Frontend + Backend)
+- Use the included [render.yaml](render.yaml) or create a single Web Service rooted at the repository root:
+  - Build command: `npm run build:render` (installs backend/frontend dependencies and builds `frontend/dist`)
   - Start command: `npm run migrate && npm start`
   - Health check path: `/api/health`
-  - Set `NODE_ENV=production`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=none`, `FRONTEND_URL=https://your-vercel-app.vercel.app`, and all database/Supabase secrets.
-
-### 3. Frontend on Vercel
-- Import the repository in Vercel with Root Directory set to `frontend/`.
-- `frontend/vercel.json` handles SPA routing rewrites.
-- Set `VITE_API_URL=https://your-render-backend.onrender.com/api`.
+  - Set `NODE_ENV=production`, `DATABASE_SSL=true`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=lax`, `FRONTEND_URL=https://your-service.onrender.com`, and all database/Supabase secrets (`DATABASE_URL`, `SESSION_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`).
+  - Express serves `frontend/dist` and handles SPA routing fallback while routing all `/api/*` endpoints first.
 
 ---
 

@@ -8,7 +8,7 @@
     "start": "node src/server.js",
     "dev": "node --watch-path=src src/server.js",
     "migrate": "node src/migrations/migrate.js",
-    "test": "vitest run --hookTimeout=30000 --testTimeout=30000"
+    "test": "vitest run --no-file-parallelism --hookTimeout=30000 --testTimeout=30000"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
