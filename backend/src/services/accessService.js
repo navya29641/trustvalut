@@ -90,21 +90,25 @@ export async function authorizeDocumentAccess({
   }
 
   const shareQuery = lockShare && client
-    ? `SELECT id, permission, created_at, updated_at, revoked_at
+    ? `SELECT id, permission, created_at, updated_at, revoked_at, expires_at
        FROM document_shares
        WHERE document_id = $1 AND shared_with_user_id = $2
        FOR SHARE`
-    : `SELECT id, permission, created_at, updated_at, revoked_at
+    : `SELECT id, permission, created_at, updated_at, revoked_at, expires_at
        FROM document_shares
        WHERE document_id = $1 AND shared_with_user_id = $2`;
 
   const shareRes = await db.query(shareQuery, [documentId, user.id]);
   const share = shareRes.rows[0] || null;
 
-  if (!share || share.revoked_at !== null || share.permission === 'NO_ACCESS') {
+  const isExpired = Boolean(share?.expires_at && new Date(share.expires_at).getTime() <= Date.now());
+
+  if (!share || share.revoked_at !== null || share.permission === 'NO_ACCESS' || isExpired) {
     const err = new AppError(
       403,
-      'Access denied: you do not have permission to access this document',
+      isExpired
+        ? 'Access denied: your shared access to this document has expired'
+        : 'Access denied: you do not have permission to access this document',
       'ACCESS_DENIED'
     );
     err.documentOwnerId = document.owner_id;

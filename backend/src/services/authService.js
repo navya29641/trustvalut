@@ -205,3 +205,85 @@ export async function logoutUser({ sessionId, userId, ip }) {
     });
   });
 }
+
+export async function listActiveSessions(userId, currentSessionId) {
+  const res = await query(
+    `SELECT id, ip_address, user_agent, created_at, last_seen_at, expires_at
+     FROM sessions
+     WHERE user_id = $1
+       AND revoked_at IS NULL
+       AND expires_at > NOW()
+     ORDER BY last_seen_at DESC`,
+    [userId]
+  );
+
+  return res.rows.map((row) => ({
+    id: row.id,
+    ipAddress: row.ip_address || null,
+    userAgent: row.user_agent || '',
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    expiresAt: row.expires_at,
+    isCurrent: row.id === currentSessionId,
+  }));
+}
+
+export async function revokeSessionById({ userId, sessionId, currentSessionId, ip }) {
+  if (!z.string().uuid().safeParse(sessionId).success) {
+    throw new AppError(400, 'Invalid session ID', 'VALIDATION_ERROR');
+  }
+  if (sessionId === currentSessionId) {
+    throw new AppError(400, 'Use logout to end your current session', 'CANNOT_REVOKE_CURRENT');
+  }
+
+  return withTransaction(async (client) => {
+    const res = await client.query(
+      `UPDATE sessions
+       SET revoked_at = NOW()
+       WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+       RETURNING id`,
+      [sessionId, userId]
+    );
+    if (res.rowCount !== 1) {
+      throw new AppError(404, 'Active session not found', 'SESSION_NOT_FOUND');
+    }
+
+    await recordAuditEvent({
+      actorUserId: userId,
+      action: 'REVOKE_SESSION',
+      documentId: null,
+      status: 'SUCCESS',
+      metadata: { revokedSessionId: sessionId, ip: ip || null },
+      client,
+    });
+
+    return { revokedSessionId: sessionId };
+  });
+}
+
+export async function revokeOtherSessions({ userId, currentSessionId, ip }) {
+  return withTransaction(async (client) => {
+    const res = await client.query(
+      `UPDATE sessions
+       SET revoked_at = NOW()
+       WHERE user_id = $1
+         AND id <> $2
+         AND revoked_at IS NULL`,
+      [userId, currentSessionId]
+    );
+
+    const revokedCount = res.rowCount || 0;
+    if (revokedCount > 0) {
+      await recordAuditEvent({
+        actorUserId: userId,
+        action: 'REVOKE_OTHER_SESSIONS',
+        documentId: null,
+        status: 'SUCCESS',
+        metadata: { revokedCount, ip: ip || null },
+        client,
+      });
+    }
+
+    return { revokedCount };
+  });
+}

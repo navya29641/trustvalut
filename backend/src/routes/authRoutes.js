@@ -1,5 +1,13 @@
 import { Router } from 'express';
-import { register, login, logout, me } from '../controllers/authController.js';
+import {
+  register,
+  login,
+  logout,
+  me,
+  getSessions,
+  revokeSession,
+  revokeAllOtherSessions,
+} from '../controllers/authController.js';
 import { requireAuth } from '../middleware/authMiddleware.js';
 import { requireCsrf } from '../middleware/csrfMiddleware.js';
 import { createAuthRateLimiter } from '../middleware/rateLimitMiddleware.js';
@@ -23,5 +31,8 @@ router.post(
 );
 router.post('/logout', requireAuth, requireCsrf, logout);
 router.get('/me', requireAuth, me);
+router.get('/sessions', requireAuth, getSessions);
+router.post('/sessions/revoke-others', requireAuth, requireCsrf, revokeAllOtherSessions);
+router.delete('/sessions/:sessionId', requireAuth, requireCsrf, revokeSession);
 
 export default router;

@@ -5,6 +5,7 @@ import {
   getDocumentDetails,
   accessDocumentContent,
   deleteDocument,
+  verifyDocumentIntegrity,
   getDashboardData,
 } from '../services/documentService.js';
 import { AppError } from '../middleware/errorMiddleware.js';
@@ -114,6 +115,19 @@ export async function download(req, res, next) {
       'X-Content-Type-Options': 'nosniff',
     });
     return res.status(200).send(buffer);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function verifyIntegrity(req, res, next) {
+  try {
+    const verification = await verifyDocumentIntegrity({
+      documentId: req.params.id,
+      user: req.user,
+      ip: req.ip,
+    });
+    return res.status(200).json({ verification });
   } catch (err) {
     return next(err);
   }

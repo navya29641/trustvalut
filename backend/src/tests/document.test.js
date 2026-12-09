@@ -76,6 +76,16 @@ describe('Documents API', () => {
     const otherView = await otherUser.agent.get(`/api/documents/${uploadedId}/view`);
     expect(otherView.status).toBe(403);
 
+    const verifyOwner = await owner.agent.get(`/api/documents/${uploadedId}/verify`);
+    expect(verifyOwner.status).toBe(200);
+    expect(verifyOwner.body.verification.valid).toBe(true);
+    expect(verifyOwner.body.verification.computedChecksum).toBe(
+      verifyOwner.body.verification.expectedChecksum
+    );
+
+    const verifyOther = await otherUser.agent.get(`/api/documents/${uploadedId}/verify`);
+    expect(verifyOther.status).toBe(403);
+
     const delRes = await owner.agent
       .delete(`/api/documents/${uploadedId}`)
       .set('X-CSRF-Token', owner.csrfToken);

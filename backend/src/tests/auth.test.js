@@ -89,4 +89,37 @@ describe('Phase 3: Authentication, Sessions & CSRF', () => {
     const meAfterLogout = await agent.get('/api/auth/me');
     expect(meAfterLogout.status).toBe(401);
   });
+
+  it('lists active sessions and revokes other sessions while keeping current session active', async () => {
+    const email = 'sessions-test@trustvault.test';
+    const agent1 = request.agent(app);
+    const agent2 = request.agent(app);
+
+    const reg = await agent1.post('/api/auth/register').send({
+      name: 'Session Tester',
+      email,
+      password: 'Password123',
+    });
+    expect(reg.status).toBe(201);
+
+    const login2 = await agent2.post('/api/auth/login').send({
+      email,
+      password: 'Password123',
+    });
+    expect(login2.status).toBe(200);
+
+    const listRes = await agent2.get('/api/auth/sessions');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.sessions.length).toBeGreaterThanOrEqual(2);
+    expect(listRes.body.sessions.some((s) => s.isCurrent)).toBe(true);
+
+    const revokeOthers = await agent2
+      .post('/api/auth/sessions/revoke-others')
+      .set('X-CSRF-Token', login2.body.csrfToken);
+    expect(revokeOthers.status).toBe(200);
+    expect(revokeOthers.body.revokedCount).toBeGreaterThanOrEqual(1);
+
+    expect((await agent1.get('/api/auth/me')).status).toBe(401);
+    expect((await agent2.get('/api/auth/me')).status).toBe(200);
+  });
 });

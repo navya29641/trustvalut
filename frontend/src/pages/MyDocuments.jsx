@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   UploadCloud,
   Loader2,
@@ -11,9 +11,13 @@ import {
   Lock,
   Users,
   FolderOpen,
+  Search,
+  LayoutGrid,
+  List,
+  ShieldCheck,
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
-import { formatBytes } from '../components/DocumentCard';
+import DocumentCard, { formatBytes } from '../components/DocumentCard';
 import DocumentViewerModal from '../components/DocumentViewerModal';
 import PermissionModal from '../components/PermissionModal';
 import { documentsApi, extractErrorMessage } from '../services/api';
@@ -27,6 +31,10 @@ export default function MyDocuments() {
   const [viewingDoc, setViewingDoc] = useState(null);
   const [sharingDoc, setSharingDoc] = useState(null);
   const [dragActive, setDragActive] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [viewMode, setViewMode] = useState('table');
+  const [verifiedMap, setVerifiedMap] = useState({});
   const fileInputRef = useRef(null);
 
   const loadDocuments = async () => {
@@ -44,6 +52,22 @@ export default function MyDocuments() {
   useEffect(() => {
     loadDocuments();
   }, []);
+
+  const filteredDocuments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return documents.filter((doc) => {
+      const matchesQuery =
+        !q ||
+        doc.fileName.toLowerCase().includes(q) ||
+        doc.fileExtension?.toLowerCase().includes(q);
+      const isShared = (doc.activeShareCount || 0) > 0;
+      const matchesStatus =
+        statusFilter === 'ALL' ||
+        (statusFilter === 'SHARED' && isShared) ||
+        (statusFilter === 'PRIVATE' && !isShared);
+      return matchesQuery && matchesStatus;
+    });
+  }, [documents, searchQuery, statusFilter]);
 
   const handleFileSelected = async (file) => {
     if (!file) return;
@@ -83,6 +107,23 @@ export default function MyDocuments() {
       URL.revokeObjectURL(url);
     } catch (err) {
       setFeedback({ type: 'error', message: extractErrorMessage(err, 'Download failed') });
+    }
+  };
+
+  const handleVerifyIntegrity = async (doc) => {
+    setFeedback({ type: '', message: '' });
+    try {
+      const { data } = await documentsApi.verifyIntegrity(doc.id);
+      const v = data.verification;
+      setVerifiedMap((prev) => ({ ...prev, [doc.id]: v }));
+      setFeedback({
+        type: v.valid ? 'success' : 'error',
+        message: v.valid
+          ? `SHA-256 verified for "${doc.fileName}" (${v.computedChecksum.slice(0, 12)}…)`
+          : `Integrity mismatch detected for "${doc.fileName}"!`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Integrity check failed') });
     }
   };
 
@@ -148,7 +189,7 @@ export default function MyDocuments() {
               <div>
                 <h2 className="text-sm font-semibold text-white">Upload Confidential Document</h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Max 10 MB • PDF, PNG, JPG, WEBP, TXT, CSV, JSON, DOCX, XLSX • Private by default
+                  Drag & drop or choose a file • Max 10 MB • PDF, PNG, JPG, WEBP, TXT, CSV, JSON, DOCX, XLSX
                 </p>
                 {uploading && (
                   <p className="text-xs text-violet-300 mt-1">Uploading & validating... {uploadProgress}%</p>
@@ -176,19 +217,94 @@ export default function MyDocuments() {
           </div>
         </div>
 
+        <div className="glass-panel rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search documents by name or type..."
+              className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {['ALL', 'PRIVATE', 'SHARED'].map((status) => (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setStatusFilter(status)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                  statusFilter === status
+                    ? 'bg-violet-600/25 text-white border-violet-500/40'
+                    : 'bg-slate-900/60 text-slate-400 border-slate-800 hover:text-slate-200'
+                }`}
+              >
+                {status === 'ALL' ? 'All' : status === 'PRIVATE' ? 'Private' : 'Shared'}
+              </button>
+            ))}
+
+            <div className="flex items-center rounded-xl bg-slate-900/80 border border-slate-800 p-0.5 ml-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`p-1.5 rounded-lg transition ${
+                  viewMode === 'table' ? 'bg-violet-600/30 text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+                aria-label="Table view"
+                title="Table view"
+              >
+                <List className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`p-1.5 rounded-lg transition ${
+                  viewMode === 'grid' ? 'bg-violet-600/30 text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+                aria-label="Grid view"
+                title="Grid view"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
         <section className="glass-panel rounded-2xl overflow-hidden">
           {loading ? (
             <div className="flex items-center justify-center py-16 gap-2 text-slate-400">
               <Loader2 className="w-5 h-5 animate-spin text-violet-400" />
               <span className="text-sm">Loading your documents...</span>
             </div>
-          ) : documents.length === 0 ? (
+          ) : filteredDocuments.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center px-4">
               <FolderOpen className="w-10 h-10 text-slate-600 mb-3" />
-              <h3 className="text-sm font-medium text-slate-300">No documents in your vault</h3>
+              <h3 className="text-sm font-medium text-slate-300">
+                {documents.length === 0 ? 'No documents in your vault' : 'No matching documents'}
+              </h3>
               <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                Upload a file above. Every upload is stored in a private bucket with randomized keys and no public URLs.
+                {documents.length === 0
+                  ? 'Upload a file above. Every upload is stored privately with SHA-256 verification and no public URLs.'
+                  : 'Try adjusting your search query or status filter.'}
               </p>
+            </div>
+          ) : viewMode === 'grid' ? (
+            <div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredDocuments.map((doc) => (
+                <DocumentCard
+                  key={doc.id}
+                  document={doc}
+                  isOwner={true}
+                  verifiedResult={verifiedMap[doc.id] || null}
+                  onView={setViewingDoc}
+                  onDownload={handleDownload}
+                  onShare={setSharingDoc}
+                  onVerify={handleVerifyIntegrity}
+                  onDelete={handleDelete}
+                />
+              ))}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -204,74 +320,97 @@ export default function MyDocuments() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
-                  {documents.map((doc) => (
-                    <tr key={doc.id} className="hover:bg-slate-800/30 transition">
-                      <td className="py-3.5 px-4 font-medium text-white max-w-xs truncate">
-                        {doc.fileName}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-300 uppercase">
-                        {doc.fileExtension}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-300">{formatBytes(doc.sizeBytes)}</td>
-                      <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
-                        {new Date(doc.createdAt).toLocaleString()}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-                            doc.activeShareCount > 0
-                              ? 'bg-violet-500/15 text-violet-200 border-violet-500/30'
-                              : 'bg-slate-800 text-slate-300 border-slate-700'
-                          }`}
-                        >
-                          {doc.activeShareCount > 0 ? (
-                            <Users className="w-3 h-3" />
-                          ) : (
-                            <Lock className="w-3 h-3" />
+                  {filteredDocuments.map((doc) => {
+                    const verified = verifiedMap[doc.id];
+                    return (
+                      <tr key={doc.id} className="hover:bg-slate-800/30 transition">
+                        <td className="py-3.5 px-4 max-w-xs">
+                          <div className="font-medium text-white truncate">{doc.fileName}</div>
+                          {verified && (
+                            <div
+                              className={`text-[10px] inline-flex items-center gap-1 mt-0.5 ${
+                                verified.valid ? 'text-emerald-300' : 'text-rose-300'
+                              }`}
+                            >
+                              <ShieldCheck className="w-3 h-3" />
+                              {verified.valid ? 'SHA-256 Verified' : 'Checksum Mismatch'}
+                            </div>
                           )}
-                          {doc.activeShareCount > 0
-                            ? `Shared (${doc.activeShareCount})`
-                            : 'Private'}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => setViewingDoc(doc)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
-                            title="View"
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-300 uppercase">
+                          {doc.fileExtension}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-300 whitespace-nowrap">
+                          {formatBytes(doc.sizeBytes)}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
+                          {new Date(doc.createdAt).toLocaleString()}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap ${
+                              doc.activeShareCount > 0
+                                ? 'bg-violet-500/15 text-violet-200 border-violet-500/30'
+                                : 'bg-slate-800 text-slate-300 border-slate-700'
+                            }`}
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span className="hidden xl:inline">View</span>
-                          </button>
-                          <button
-                            onClick={() => handleDownload(doc)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
-                            title="Download"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span className="hidden xl:inline">Download</span>
-                          </button>
-                          <button
-                            onClick={() => setSharingDoc(doc)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 text-violet-200 border border-violet-500/30 transition"
-                            title="Share"
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                            <span className="hidden xl:inline">Share</span>
-                          </button>
-                          <button
-                            onClick={() => handleDelete(doc)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/25 transition"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span className="hidden xl:inline">Delete</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {doc.activeShareCount > 0 ? (
+                              <Users className="w-3 h-3" />
+                            ) : (
+                              <Lock className="w-3 h-3" />
+                            )}
+                            {doc.activeShareCount > 0
+                              ? `Shared (${doc.activeShareCount})`
+                              : 'Private'}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => setViewingDoc(doc)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+                              title="View"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span className="hidden xl:inline">View</span>
+                            </button>
+                            <button
+                              onClick={() => handleDownload(doc)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+                              title="Download"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span className="hidden xl:inline">Download</span>
+                            </button>
+                            <button
+                              onClick={() => setSharingDoc(doc)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 text-violet-200 border border-violet-500/30 transition"
+                              title="Share"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                              <span className="hidden xl:inline">Share</span>
+                            </button>
+                            <button
+                              onClick={() => handleVerifyIntegrity(doc)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition"
+                              title="Verify SHA-256 integrity"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span className="hidden xl:inline">Verify</span>
+                            </button>
+                            <button
+                              onClick={() => handleDelete(doc)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/25 transition"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span className="hidden xl:inline">Delete</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

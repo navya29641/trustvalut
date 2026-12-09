@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
 import { runMigrations } from '../migrations/migrate.js';
-import { closePool } from '../config/database.js';
+import { query, closePool } from '../config/database.js';
 import { cleanupTestStorage } from '../config/storage.js';
 
 const PDF_BYTES = Buffer.from(
@@ -77,5 +77,30 @@ describe('Sharing & Permission Enforcement', () => {
 
     const dlOk = await downloader.agent.get(`/api/documents/${docId}/download`);
     expect(dlOk.status).toBe(200);
+  });
+
+  it('enforces expiring document shares and blocks access once expired', async () => {
+    const timedShare = await owner.agent
+      .post(`/api/documents/${docId}/share`)
+      .set('X-CSRF-Token', owner.csrfToken)
+      .send({ email: viewer.user.email, permission: 'VIEW', expiresInHours: 24 });
+    expect(timedShare.status).toBe(200);
+    expect(timedShare.body.share.expiresAt).toBeTruthy();
+
+    expect((await viewer.agent.get(`/api/documents/${docId}/view`)).status).toBe(200);
+
+    // Simulate share expiration in PostgreSQL
+    await query(
+      `UPDATE document_shares SET expires_at = NOW() - INTERVAL '1 minute' WHERE document_id = $1 AND shared_with_user_id = $2`,
+      [docId, viewer.user.id]
+    );
+
+    expect((await viewer.agent.get(`/api/documents/${docId}/view`)).status).toBe(403);
+
+    const sharedList = await viewer.agent.get('/api/documents/shared-with-me');
+    expect(sharedList.status).toBe(200);
+    const entry = sharedList.body.documents.find((d) => d.id === docId);
+    expect(entry.accessStatus).toBe('EXPIRED');
+    expect(entry.canView).toBe(false);
   });
 });

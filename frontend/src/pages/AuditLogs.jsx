@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   XCircle,
   ScrollText,
+  Download,
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import { auditApi, documentsApi, extractErrorMessage } from '../services/api';
@@ -92,6 +93,25 @@ export default function AuditLogs() {
     loadLogs(empty);
   };
 
+  const handleExportJson = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      filters,
+      chainVerification: verification,
+      totalRecords: logs.length,
+      logs,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `trustvault-audit-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <AppLayout
       title="Audit Logs"
@@ -111,14 +131,25 @@ export default function AuditLogs() {
             </div>
           </div>
 
-          <button
-            onClick={handleVerifyChain}
-            disabled={verifying}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-glow transition disabled:opacity-50 shrink-0"
-          >
-            {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-            {verifying ? 'Verifying Chain...' : 'Verify Hash Chain'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportJson}
+              disabled={logs.length === 0}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition disabled:opacity-50"
+            >
+              <Download className="w-4 h-4" />
+              Export JSON
+            </button>
+            <button
+              onClick={handleVerifyChain}
+              disabled={verifying}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-glow transition disabled:opacity-50"
+            >
+              {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+              {verifying ? 'Verifying Chain...' : 'Verify Hash Chain'}
+            </button>
+          </div>
         </div>
 
         {verification && (

@@ -8,6 +8,9 @@ import {
   registerUser,
   authenticateUser,
   logoutUser,
+  listActiveSessions,
+  revokeSessionById,
+  revokeOtherSessions,
 } from '../services/authService.js';
 import { AppError } from '../middleware/errorMiddleware.js';
 
@@ -96,4 +99,40 @@ export async function me(req, res) {
     user: req.user,
     csrfToken: req.session.csrfToken,
   });
+}
+
+export async function getSessions(req, res, next) {
+  try {
+    const sessions = await listActiveSessions(req.user.id, req.session.id);
+    return res.status(200).json({ sessions });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function revokeSession(req, res, next) {
+  try {
+    const result = await revokeSessionById({
+      userId: req.user.id,
+      sessionId: req.params.sessionId,
+      currentSessionId: req.session.id,
+      ip: req.ip,
+    });
+    return res.status(200).json({ message: 'Session revoked', ...result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function revokeAllOtherSessions(req, res, next) {
+  try {
+    const result = await revokeOtherSessions({
+      userId: req.user.id,
+      currentSessionId: req.session.id,
+      ip: req.ip,
+    });
+    return res.status(200).json({ message: 'Other sessions signed out', ...result });
+  } catch (err) {
+    return next(err);
+  }
 }

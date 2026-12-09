@@ -16,6 +16,12 @@ const shareSchema = z
     permission: z.enum(['VIEW', 'DOWNLOAD', 'NO_ACCESS'], {
       errorMap: () => ({ message: 'Permission must be VIEW, DOWNLOAD, or NO_ACCESS' }),
     }),
+    expiresInHours: z
+      .number()
+      .positive('Expiration hours must be greater than 0')
+      .max(8760, 'Expiration cannot exceed 1 year')
+      .nullable()
+      .optional(),
   })
   .refine((data) => Boolean(data.email || data.userId), {
     message: 'Recipient email or userId is required',
@@ -31,7 +37,7 @@ export async function shareDocument(req, res, next) {
       );
     }
 
-    const { email, userId, permission } = parsed.data;
+    const { email, userId, permission, expiresInHours = null } = parsed.data;
 
     let result;
     try {
@@ -58,19 +64,24 @@ export async function shareDocument(req, res, next) {
         }
 
         const revokedAtValue = permission === 'NO_ACCESS' ? new Date().toISOString() : null;
+        const expiresAtValue =
+          permission === 'NO_ACCESS' || !expiresInHours
+            ? null
+            : new Date(Date.now() + expiresInHours * 3600 * 1000).toISOString();
 
         const upsertRes = await client.query(
           `INSERT INTO document_shares
-             (document_id, shared_with_user_id, shared_by_user_id, permission, revoked_at)
-           VALUES ($1, $2, $3, $4, $5)
+             (document_id, shared_with_user_id, shared_by_user_id, permission, revoked_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
            ON CONFLICT (document_id, shared_with_user_id)
            DO UPDATE SET
              permission = EXCLUDED.permission,
              shared_by_user_id = EXCLUDED.shared_by_user_id,
              revoked_at = EXCLUDED.revoked_at,
+             expires_at = EXCLUDED.expires_at,
              updated_at = NOW()
-           RETURNING id, document_id, shared_with_user_id, shared_by_user_id, permission, created_at, updated_at, revoked_at`,
-          [authz.document.id, recipient.id, req.user.id, permission, revokedAtValue]
+           RETURNING id, document_id, shared_with_user_id, shared_by_user_id, permission, created_at, updated_at, revoked_at, expires_at`,
+          [authz.document.id, recipient.id, req.user.id, permission, revokedAtValue, expiresAtValue]
         );
 
         const share = upsertRes.rows[0];
@@ -87,6 +98,7 @@ export async function shareDocument(req, res, next) {
             recipientUserId: recipient.id,
             recipientEmail: recipient.email,
             permission,
+            expiresAt: share.expires_at || null,
             ip: req.ip || null,
           },
           client,
@@ -103,6 +115,7 @@ export async function shareDocument(req, res, next) {
             createdAt: share.created_at,
             updatedAt: share.updated_at,
             revokedAt: share.revoked_at,
+            expiresAt: share.expires_at,
           },
         };
       });
@@ -150,6 +163,7 @@ export async function listDocumentShares(req, res, next) {
            ds.created_at,
            ds.updated_at,
            ds.revoked_at,
+           ds.expires_at,
            u.name AS user_name,
            u.email AS user_email
          FROM document_shares ds
@@ -159,18 +173,23 @@ export async function listDocumentShares(req, res, next) {
         [documentId]
       );
 
-      return resShares.rows.map((r) => ({
-        id: r.id,
-        documentId: r.document_id,
-        userId: r.shared_with_user_id,
-        userName: r.user_name,
-        userEmail: r.user_email,
-        permission: r.permission,
-        status: r.revoked_at || r.permission === 'NO_ACCESS' ? 'REVOKED' : 'ACTIVE',
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-        revokedAt: r.revoked_at,
-      }));
+      return resShares.rows.map((r) => {
+        const isRevoked = Boolean(r.revoked_at || r.permission === 'NO_ACCESS');
+        const isExpired = Boolean(!isRevoked && r.expires_at && new Date(r.expires_at).getTime() <= Date.now());
+        return {
+          id: r.id,
+          documentId: r.document_id,
+          userId: r.shared_with_user_id,
+          userName: r.user_name,
+          userEmail: r.user_email,
+          permission: r.permission,
+          status: isRevoked ? 'REVOKED' : isExpired ? 'EXPIRED' : 'ACTIVE',
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+          revokedAt: r.revoked_at,
+          expiresAt: r.expires_at,
+        };
+      });
     });
 
     return res.status(200).json({ shares });

@@ -7,6 +7,9 @@ import {
   Activity,
   FileUp,
   ArrowRight,
+  HardDrive,
+  ShieldCheck,
+  UploadCloud,
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import Loading from '../components/Loading';
@@ -37,7 +40,12 @@ export default function Dashboard() {
     };
   }, []);
 
-  const stats = data?.stats || { totalOwned: 0, totalSharedByMe: 0, totalSharedWithMe: 0 };
+  const stats = data?.stats || {
+    totalOwned: 0,
+    totalStorageBytes: 0,
+    totalSharedByMe: 0,
+    totalSharedWithMe: 0,
+  };
 
   return (
     <AppLayout
@@ -50,7 +58,40 @@ export default function Dashboard() {
         <ErrorMessage message={error} />
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="glass-panel rounded-2xl p-5 border border-violet-500/25 flex flex-col md:flex-row md:items-center justify-between gap-4 relative overflow-hidden">
+            <div className="absolute -right-12 -top-12 w-48 h-48 bg-violet-600/15 rounded-full blur-2xl pointer-events-none" />
+            <div className="flex items-start sm:items-center gap-3.5 relative">
+              <div className="h-11 w-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-300 shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-white">
+                  Zero-Trust Enforcement Active
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Every document is private by default, row-locked on access, and linked to an append-only SHA-256 audit chain.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 relative shrink-0">
+              <Link
+                to="/documents"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-glow transition"
+              >
+                <UploadCloud className="w-4 h-4" />
+                Upload Document
+              </Link>
+              <Link
+                to="/audit-logs"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-slate-200 text-xs font-medium transition"
+              >
+                <ShieldCheck className="w-4 h-4 text-violet-300" />
+                Verify Chain
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="glass-card rounded-2xl p-5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-400">Documents Owned</span>
@@ -69,13 +110,26 @@ export default function Dashboard() {
 
             <div className="glass-card rounded-2xl p-5">
               <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-400">Vault Storage Used</span>
+                <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-300">
+                  <HardDrive className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="text-3xl font-bold text-white mt-3">
+                {formatBytes(stats.totalStorageBytes)}
+              </div>
+              <div className="text-xs text-slate-400 mt-3">Private encrypted blob storage</div>
+            </div>
+
+            <div className="glass-card rounded-2xl p-5">
+              <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-400">Shared By Me</span>
                 <div className="p-2 rounded-xl bg-indigo-500/15 text-indigo-300">
                   <Share2 className="w-4 h-4" />
                 </div>
               </div>
               <div className="text-3xl font-bold text-white mt-3">{stats.totalSharedByMe}</div>
-              <p className="text-xs text-slate-500 mt-3">Owned documents with active shares</p>
+              <div className="text-xs text-slate-400 mt-3">Active recipient permissions</div>
             </div>
 
             <div className="glass-card rounded-2xl p-5">
@@ -145,30 +199,38 @@ export default function Dashboard() {
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {data.recentSharingActivity.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-900/70 border border-slate-800/80"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-white truncate">{item.fileName}</div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          Recipient: {item.recipientEmail}
-                        </div>
-                      </div>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${
-                          item.revokedAt || item.permission === 'NO_ACCESS'
-                            ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
-                            : item.permission === 'DOWNLOAD'
-                            ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                            : 'bg-sky-500/10 text-sky-300 border-sky-500/30'
-                        }`}
+                  {data.recentSharingActivity.map((item) => {
+                    const isRevoked = Boolean(item.revokedAt || item.permission === 'NO_ACCESS');
+                    const isExpired = Boolean(
+                      !isRevoked && item.expiresAt && new Date(item.expiresAt).getTime() <= Date.now()
+                    );
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-900/70 border border-slate-800/80"
                       >
-                        {item.revokedAt || item.permission === 'NO_ACCESS' ? 'REVOKED' : item.permission}
-                      </span>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-white truncate">{item.fileName}</div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            Recipient: {item.recipientEmail}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${
+                            isRevoked
+                              ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+                              : isExpired
+                              ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                              : item.permission === 'DOWNLOAD'
+                              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                              : 'bg-sky-500/10 text-sky-300 border-sky-500/30'
+                          }`}
+                        >
+                          {isRevoked ? 'REVOKED' : isExpired ? 'EXPIRED' : item.permission}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -219,7 +281,7 @@ export default function Dashboard() {
                             {ev.status}
                           </span>
                         </td>
-                        <td className="py-2.5 text-slate-400">
+                        <td className="py-2.5 text-slate-400 whitespace-nowrap">
                           {new Date(ev.createdAt).toLocaleString()}
                         </td>
                       </tr>

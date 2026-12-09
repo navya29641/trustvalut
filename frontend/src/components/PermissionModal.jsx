@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
-import { X, Search, UserPlus, ShieldAlert, Loader2, CheckCircle2, Trash2 } from 'lucide-react';
+import { X, Search, UserPlus, ShieldAlert, Loader2, CheckCircle2, Trash2, Clock } from 'lucide-react';
 import { sharesApi, usersApi, extractErrorMessage } from '../services/api';
+
+const EXPIRATION_OPTIONS = [
+  { label: 'Never expires (until revoked)', value: '' },
+  { label: '1 hour', value: '1' },
+  { label: '24 hours', value: '24' },
+  { label: '7 days', value: '168' },
+  { label: '30 days', value: '720' },
+];
 
 export default function PermissionModal({ document, onClose, onUpdated }) {
   const [query, setQuery] = useState('');
@@ -8,6 +16,7 @@ export default function PermissionModal({ document, onClose, onUpdated }) {
   const [searching, setSearching] = useState(false);
   const [selectedUser, setSelectedUser] = useState(null);
   const [permission, setPermission] = useState('VIEW');
+  const [expiresInHours, setExpiresInHours] = useState('');
   const [shares, setShares] = useState([]);
   const [loadingShares, setLoadingShares] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -68,14 +77,18 @@ export default function PermissionModal({ document, onClose, onUpdated }) {
       await sharesApi.share(document.id, {
         email: targetEmail,
         permission,
+        expiresInHours: permission !== 'NO_ACCESS' && expiresInHours ? Number(expiresInHours) : null,
       });
       setFeedback({
         type: 'success',
-        message: `Updated access for ${targetEmail} to ${permission}`,
+        message: `Updated access for ${targetEmail} to ${permission}${
+          permission !== 'NO_ACCESS' && expiresInHours ? ` (${expiresInHours}h)` : ''
+        }`,
       });
       setQuery('');
       setSelectedUser(null);
       setSearchResults([]);
+      setExpiresInHours('');
       await loadShares();
       onUpdated?.();
     } catch (err) {
@@ -183,31 +196,50 @@ export default function PermissionModal({ document, onClose, onUpdated }) {
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3">
-              <div className="flex-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Permission Level
                 </label>
                 <select
                   value={permission}
                   onChange={(e) => setPermission(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-sm text-white focus:outline-none focus:border-violet-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-white focus:outline-none focus:border-violet-500"
                 >
                   <option value="VIEW">VIEW — View only (download blocked)</option>
                   <option value="DOWNLOAD">DOWNLOAD — View and download</option>
                   <option value="NO_ACCESS">NO ACCESS — Deny / revoke access</option>
                 </select>
               </div>
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-sm font-medium transition disabled:opacity-50"
+
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Access Duration
+                </label>
+                <select
+                  value={expiresInHours}
+                  disabled={permission === 'NO_ACCESS'}
+                  onChange={(e) => setExpiresInHours(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-white focus:outline-none focus:border-violet-500 disabled:opacity-50"
                 >
-                  {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-                  Apply Access
-                </button>
+                  {EXPIRATION_OPTIONS.map((opt) => (
+                    <option key={opt.label} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-sm font-medium shadow-glow transition disabled:opacity-50"
+              >
+                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+                Apply Access
+              </button>
             </div>
           </form>
 
@@ -235,6 +267,14 @@ export default function PermissionModal({ document, onClose, onUpdated }) {
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-white truncate">{s.userName}</div>
                       <div className="text-[11px] text-slate-400 truncate">{s.userEmail}</div>
+                      {s.expiresAt && s.status !== 'REVOKED' && (
+                        <div className="text-[10px] text-amber-300/90 flex items-center gap-1 mt-0.5">
+                          <Clock className="w-3 h-3" />
+                          {s.status === 'EXPIRED'
+                            ? `Expired ${new Date(s.expiresAt).toLocaleString()}`
+                            : `Expires ${new Date(s.expiresAt).toLocaleString()}`}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
@@ -242,12 +282,18 @@ export default function PermissionModal({ document, onClose, onUpdated }) {
                         className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
                           s.status === 'REVOKED'
                             ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+                            : s.status === 'EXPIRED'
+                            ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
                             : s.permission === 'DOWNLOAD'
                             ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
                             : 'bg-sky-500/10 text-sky-300 border-sky-500/30'
                         }`}
                       >
-                        {s.status === 'REVOKED' ? 'REVOKED' : s.permission}
+                        {s.status === 'REVOKED'
+                          ? 'REVOKED'
+                          : s.status === 'EXPIRED'
+                          ? 'EXPIRED'
+                          : s.permission}
                       </span>
 
                       {s.status === 'ACTIVE' && (

@@ -42,6 +42,9 @@ export const authApi = {
   login: (payload) => api.post('/auth/login', payload),
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/auth/me'),
+  sessions: () => api.get('/auth/sessions'),
+  revokeSession: (sessionId) => api.delete(`/auth/sessions/${sessionId}`),
+  revokeOtherSessions: () => api.post('/auth/sessions/revoke-others'),
 };
 
 export const documentsApi = {
@@ -65,6 +68,7 @@ export const documentsApi = {
     api.get(`/documents/${id}/download`, {
       responseType: 'blob',
     }),
+  verifyIntegrity: (id) => api.get(`/documents/${id}/verify`),
   delete: (id) => api.delete(`/documents/${id}`),
 };
 

@@ -7,6 +7,7 @@ import {
   getById,
   view,
   download,
+  verifyIntegrity,
   remove,
 } from '../controllers/documentController.js';
 import { requireAuth } from '../middleware/authMiddleware.js';
@@ -24,6 +25,7 @@ router.get('/shared-with-me', getSharedWithMe);
 router.get('/:id', getById);
 router.get('/:id/view', view);
 router.get('/:id/download', download);
+router.get('/:id/verify', verifyIntegrity);
 router.delete('/:id', requireCsrf, remove);
 
 export default router;

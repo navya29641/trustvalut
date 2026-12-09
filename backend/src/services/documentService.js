@@ -87,7 +87,9 @@ export async function listOwnedDocuments(ownerId) {
        d.created_at,
        d.updated_at,
        COUNT(ds.id) FILTER (
-         WHERE ds.revoked_at IS NULL AND ds.permission IN ('VIEW', 'DOWNLOAD')
+         WHERE ds.revoked_at IS NULL
+           AND ds.permission IN ('VIEW', 'DOWNLOAD')
+           AND (ds.expires_at IS NULL OR ds.expires_at > NOW())
        ) AS active_share_count
      FROM documents d
      LEFT JOIN document_shares ds ON ds.document_id = d.id
@@ -121,7 +123,8 @@ export async function listSharedWithMeDocuments(userId) {
        ds.permission,
        ds.created_at AS shared_at,
        ds.updated_at AS share_updated_at,
-       ds.revoked_at
+       ds.revoked_at,
+       ds.expires_at
      FROM document_shares ds
      INNER JOIN documents d ON d.id = ds.document_id
      INNER JOIN users u ON u.id = d.owner_id
@@ -132,15 +135,17 @@ export async function listSharedWithMeDocuments(userId) {
 
   return res.rows.map((row) => {
     const isRevoked = row.revoked_at !== null || row.permission === 'NO_ACCESS';
+    const isExpired = !isRevoked && row.expires_at !== null && new Date(row.expires_at).getTime() <= Date.now();
     return formatDocumentPublic(row, {
       ownerName: row.owner_name,
       ownerEmail: row.owner_email,
       permission: row.permission,
       sharedAt: row.shared_at,
       revokedAt: row.revoked_at,
-      accessStatus: isRevoked ? 'REVOKED' : 'ACTIVE',
-      canView: !isRevoked && (row.permission === 'VIEW' || row.permission === 'DOWNLOAD'),
-      canDownload: !isRevoked && row.permission === 'DOWNLOAD',
+      expiresAt: row.expires_at,
+      accessStatus: isRevoked ? 'REVOKED' : isExpired ? 'EXPIRED' : 'ACTIVE',
+      canView: !isRevoked && !isExpired && (row.permission === 'VIEW' || row.permission === 'DOWNLOAD'),
+      canDownload: !isRevoked && !isExpired && row.permission === 'DOWNLOAD',
     });
   });
 }
@@ -255,6 +260,40 @@ export async function deleteDocument({ documentId, user, ip }) {
   }
 }
 
+export async function verifyDocumentIntegrity({ documentId, user, ip }) {
+  return withAuthorizedDocumentAccess(
+    { documentId, user, requiredAction: 'METADATA', ip },
+    async (authz, client) => {
+      const buffer = await downloadObject({ key: authz.document.storage_key });
+      const computedChecksum = crypto.createHash('sha256').update(buffer).digest('hex');
+      const valid = computedChecksum === authz.document.sha256_checksum;
+
+      await recordAuditEvent({
+        actorUserId: user.id,
+        action: 'VERIFY_INTEGRITY',
+        documentId: authz.document.id,
+        status: valid ? 'SUCCESS' : 'FAILED',
+        metadata: {
+          ownerId: authz.document.owner_id,
+          fileName: authz.document.original_filename,
+          valid,
+          ip: ip || null,
+        },
+        client,
+      });
+
+      return {
+        documentId: authz.document.id,
+        fileName: authz.document.original_filename,
+        valid,
+        expectedChecksum: authz.document.sha256_checksum,
+        computedChecksum,
+        verifiedAt: new Date().toISOString(),
+      };
+    }
+  );
+}
+
 export async function getDashboardData(userId) {
   const [
     ownedCountRes,
@@ -264,14 +303,15 @@ export async function getDashboardData(userId) {
     recentSharingRes,
     recentActivityRes,
   ] = await Promise.all([
-    query('SELECT COUNT(*)::int AS count FROM documents WHERE owner_id = $1', [userId]),
+    query('SELECT COUNT(*)::int AS count, COALESCE(SUM(size_bytes), 0)::bigint AS total_bytes FROM documents WHERE owner_id = $1', [userId]),
     query(
       `SELECT COUNT(DISTINCT d.id)::int AS count
        FROM documents d
        INNER JOIN document_shares ds ON ds.document_id = d.id
        WHERE d.owner_id = $1
          AND ds.revoked_at IS NULL
-         AND ds.permission IN ('VIEW', 'DOWNLOAD')`,
+         AND ds.permission IN ('VIEW', 'DOWNLOAD')
+         AND (ds.expires_at IS NULL OR ds.expires_at > NOW())`,
       [userId]
     ),
     query(
@@ -279,7 +319,8 @@ export async function getDashboardData(userId) {
        FROM document_shares
        WHERE shared_with_user_id = $1
          AND revoked_at IS NULL
-         AND permission IN ('VIEW', 'DOWNLOAD')`,
+         AND permission IN ('VIEW', 'DOWNLOAD')
+         AND (expires_at IS NULL OR expires_at > NOW())`,
       [userId]
     ),
     query(
@@ -299,6 +340,7 @@ export async function getDashboardData(userId) {
          u.email AS recipient_email,
          ds.permission,
          ds.revoked_at,
+         ds.expires_at,
          ds.updated_at
        FROM document_shares ds
        INNER JOIN documents d ON d.id = ds.document_id
@@ -333,6 +375,7 @@ export async function getDashboardData(userId) {
   return {
     stats: {
       totalOwned: ownedCountRes.rows[0]?.count ?? 0,
+      totalStorageBytes: Number(ownedCountRes.rows[0]?.total_bytes ?? 0),
       totalSharedByMe: sharedByMeCountRes.rows[0]?.count ?? 0,
       totalSharedWithMe: sharedWithMeCountRes.rows[0]?.count ?? 0,
     },
@@ -352,6 +395,7 @@ export async function getDashboardData(userId) {
       recipientEmail: r.recipient_email,
       permission: r.permission,
       revokedAt: r.revoked_at,
+      expiresAt: r.expires_at,
       updatedAt: r.updated_at,
     })),
     recentActivity: recentActivityRes.rows.map((r) => ({

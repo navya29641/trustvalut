@@ -1,4 +1,4 @@
-import { Eye, Download, Share2, Trash2, FileText, Lock, Users } from 'lucide-react';
+import { Eye, Download, Share2, Trash2, FileText, Lock, Users, ShieldCheck } from 'lucide-react';
 
 export function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return '0 B';
@@ -10,9 +10,11 @@ export function formatBytes(bytes) {
 export default function DocumentCard({
   document,
   isOwner = true,
+  verifiedResult = null,
   onView,
   onDownload,
   onShare,
+  onVerify,
   onDelete,
 }) {
   const activeShares = document.activeShareCount || 0;
@@ -50,12 +52,23 @@ export default function DocumentCard({
         )}
       </div>
 
-      <div className="text-[11px] text-slate-400 flex items-center justify-between">
+      <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2">
         <span>Uploaded {new Date(document.createdAt).toLocaleDateString()}</span>
-        {document.sha256Checksum && (
-          <span className="font-mono text-slate-500">
-            SHA256: {document.sha256Checksum.slice(0, 10)}…
+        {verifiedResult ? (
+          <span
+            className={`inline-flex items-center gap-1 font-medium ${
+              verifiedResult.valid ? 'text-emerald-300' : 'text-rose-300'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            {verifiedResult.valid ? 'SHA-256 Verified' : 'Checksum Mismatch'}
           </span>
+        ) : (
+          document.sha256Checksum && (
+            <span className="font-mono text-slate-500">
+              SHA256: {document.sha256Checksum.slice(0, 10)}…
+            </span>
+          )
         )}
       </div>
 
@@ -85,6 +98,15 @@ export default function DocumentCard({
           >
             <Share2 className="w-3.5 h-3.5" />
             Share
+          </button>
+        )}
+        {isOwner && onVerify && (
+          <button
+            onClick={() => onVerify(document)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Verify
           </button>
         )}
         {isOwner && onDelete && (
