@@ -211,6 +211,8 @@ export default function Dashboard() {
                             className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                               ev.status === 'SUCCESS'
                                 ? 'bg-emerald-500/15 text-emerald-300'
+                                : ev.status === 'DENIED'
+                                ? 'bg-amber-500/15 text-amber-300'
                                 : 'bg-rose-500/15 text-rose-300'
                             }`}
                           >

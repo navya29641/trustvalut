@@ -112,7 +112,7 @@ export default function SharedWithMe() {
                           {doc.permission}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-slate-400">
+                      <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
                         {new Date(doc.sharedAt).toLocaleString()}
                       </td>
                       <td className="py-3.5 px-4">

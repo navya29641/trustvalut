@@ -83,7 +83,7 @@ export default function Sidebar({ open, onClose }) {
 
   return (
     <>
-      <aside className="hidden lg:block shrink-0">{content}</aside>
+      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen">{content}</aside>
       {open && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />

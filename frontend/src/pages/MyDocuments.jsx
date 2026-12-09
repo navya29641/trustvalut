@@ -26,6 +26,7 @@ export default function MyDocuments() {
   const [feedback, setFeedback] = useState({ type: '', message: '' });
   const [viewingDoc, setViewingDoc] = useState(null);
   const [sharingDoc, setSharingDoc] = useState(null);
+  const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef(null);
 
   const loadDocuments = async () => {
@@ -122,7 +123,23 @@ export default function MyDocuments() {
           </div>
         )}
 
-        <div className="glass-panel rounded-2xl p-6 border border-dashed border-violet-500/35">
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!uploading) setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragActive(false);
+            if (!uploading && e.dataTransfer.files?.[0]) {
+              handleFileSelected(e.dataTransfer.files[0]);
+            }
+          }}
+          className={`glass-panel rounded-2xl p-6 border border-dashed transition ${
+            dragActive ? 'border-violet-400 bg-violet-500/10' : 'border-violet-500/35'
+          }`}
+        >
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="h-12 w-12 rounded-2xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-300 shrink-0">
@@ -196,7 +213,7 @@ export default function MyDocuments() {
                         {doc.fileExtension}
                       </td>
                       <td className="py-3.5 px-4 text-slate-300">{formatBytes(doc.sizeBytes)}</td>
-                      <td className="py-3.5 px-4 text-slate-400">
+                      <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
                         {new Date(doc.createdAt).toLocaleString()}
                       </td>
                       <td className="py-3.5 px-4">
