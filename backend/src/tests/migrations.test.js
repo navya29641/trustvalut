@@ -20,7 +20,15 @@ describe('Phase 2: Database Migrations & Private Storage', () => {
     );
     const tableNames = tablesRes.rows.map((r) => r.table_name);
     expect(tableNames).toEqual(
-      expect.arrayContaining(['users', 'sessions', 'documents', 'document_shares', 'audit_logs', 'audit_chain_lock'])
+      expect.arrayContaining([
+        'users',
+        'sessions',
+        'documents',
+        'document_shares',
+        'document_blobs',
+        'audit_logs',
+        'audit_chain_lock',
+      ])
     );
 
     // Insert an audit row and verify UPDATE and DELETE are blocked by DB triggers
@@ -53,5 +61,19 @@ describe('Phase 2: Database Migrations & Private Storage', () => {
     const data = await downloadObject({ key });
     expect(data.toString('utf8')).toBe('confidential-payload');
     await deleteObject({ key });
+
+    // Also verify PostgreSQL BYTEA private blob storage works without Supabase
+    process.env.STORAGE_DRIVER = 'postgres';
+    try {
+      const pgKey = 'docs/test-owner/pg-blob-object.bin';
+      const payload = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+      await uploadObject({ key: pgKey, buffer: payload, contentType: 'application/pdf' });
+      const downloaded = await downloadObject({ key: pgKey });
+      expect(Buffer.compare(downloaded, payload)).toBe(0);
+      await deleteObject({ key: pgKey });
+      await expect(downloadObject({ key: pgKey })).rejects.toThrow(/Missing file/);
+    } finally {
+      delete process.env.STORAGE_DRIVER;
+    }
   });
 });

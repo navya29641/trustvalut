@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
+import { query } from './database.js';
 
 dotenv.config();
 
@@ -23,6 +24,7 @@ function assertValidStorageKey(key) {
 }
 
 function isLocalStorageFallbackAllowed() {
+  if (process.env.STORAGE_DRIVER === 'postgres') return false;
   if (process.env.NODE_ENV === 'test') return true;
   return process.env.NODE_ENV !== 'production' && process.env.LOCAL_DEV_FALLBACK === 'true';
 }
@@ -43,7 +45,7 @@ function getSupabaseConfig() {
   return { url, serviceRoleKey, bucket };
 }
 
-function isSupabaseConfigured() {
+export function isSupabaseConfigured() {
   const { url, serviceRoleKey } = getSupabaseConfig();
   return Boolean(
     url &&
@@ -51,6 +53,20 @@ function isSupabaseConfigured() {
       !url.includes('your-project-ref') &&
       !serviceRoleKey.includes('your-supabase-service-role-key')
   );
+}
+
+function shouldUsePostgresStorage() {
+  if (isSupabaseConfigured()) return false;
+  if (process.env.STORAGE_DRIVER === 'postgres') return true;
+  if (process.env.NODE_ENV === 'production') return true;
+  return Boolean(process.env.DATABASE_URL);
+}
+
+export function getStorageMode() {
+  if (isSupabaseConfigured()) return 'supabase';
+  if (shouldUsePostgresStorage()) return 'postgres';
+  if (isLocalStorageFallbackAllowed()) return 'local-dev';
+  return 'unconfigured';
 }
 
 function getSupabaseClient() {
@@ -92,6 +108,15 @@ export async function uploadObject({ key, buffer, contentType }) {
     return { key };
   }
 
+  if (shouldUsePostgresStorage()) {
+    await query(
+      `INSERT INTO document_blobs (storage_key, content_type, data)
+       VALUES ($1, $2, $3)`,
+      [key, contentType || 'application/octet-stream', Buffer.from(buffer)]
+    );
+    return { key };
+  }
+
   if (isLocalStorageFallbackAllowed()) {
     const filePath = resolveSafeLocalPath(key);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -99,9 +124,7 @@ export async function uploadObject({ key, buffer, contentType }) {
     return { key };
   }
 
-  throw new Error(
-    'Supabase private storage is not configured. Set SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and SUPABASE_STORAGE_BUCKET.'
-  );
+  throw new Error('No private document storage backend is configured.');
 }
 
 export async function downloadObject({ key }) {
@@ -118,12 +141,23 @@ export async function downloadObject({ key }) {
     return Buffer.from(arrayBuffer);
   }
 
+  if (shouldUsePostgresStorage()) {
+    const res = await query(
+      'SELECT data FROM document_blobs WHERE storage_key = $1',
+      [key]
+    );
+    if (res.rowCount !== 1 || !res.rows[0]?.data) {
+      throw new Error('Private storage download failed: Missing file');
+    }
+    return Buffer.from(res.rows[0].data);
+  }
+
   if (isLocalStorageFallbackAllowed()) {
     const filePath = resolveSafeLocalPath(key);
     return fs.readFile(filePath);
   }
 
-  throw new Error('Supabase private storage is not configured.');
+  throw new Error('No private document storage backend is configured.');
 }
 
 export async function deleteObject({ key }) {
@@ -139,13 +173,18 @@ export async function deleteObject({ key }) {
     return true;
   }
 
+  if (shouldUsePostgresStorage()) {
+    await query('DELETE FROM document_blobs WHERE storage_key = $1', [key]);
+    return true;
+  }
+
   if (isLocalStorageFallbackAllowed()) {
     const filePath = resolveSafeLocalPath(key);
     await fs.rm(filePath, { force: true });
     return true;
   }
 
-  throw new Error('Supabase private storage is not configured.');
+  throw new Error('No private document storage backend is configured.');
 }
 
 export async function cleanupTestStorage() {

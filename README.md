@@ -192,7 +192,7 @@ npm test
   - Build command: `npm run build:render` (installs backend/frontend dependencies and builds `frontend/dist`)
   - Start command: `npm run migrate && npm start`
   - Health check path: `/api/health`
-  - Set `NODE_ENV=production`, `DATABASE_SSL=true`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=lax`, `FRONTEND_URL=https://your-service.onrender.com`, and all database/Supabase secrets (`DATABASE_URL`, `SESSION_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`).
+  - Set `NODE_ENV=production`, `DATABASE_SSL=true`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=lax`, `FRONTEND_URL=https://your-service.onrender.com`, `DATABASE_URL`, and `SESSION_SECRET`. (Supabase variables are optional; when omitted, documents are stored privately in PostgreSQL `document_blobs`.)
   - Express serves `frontend/dist` and handles SPA routing fallback while routing all `/api/*` endpoints first.
 
 ---
