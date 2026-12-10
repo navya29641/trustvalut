@@ -62,13 +62,13 @@
 - **Automated tests**: `migrations.test.js` (path traversal rejection) and `EXTRA` test in `security.test.js` (HTML disguised as PDF returns `400`).
 
 ### 2.6 Public URL Exposure
-- **What can go wrong**: Exposing public Supabase bucket URLs or long-lived signed URLs lets anyone with the URL bypass revocation or share links externally.
+- **What can go wrong**: Exposing public storage bucket URLs or long-lived signed URLs lets anyone with the URL bypass revocation or share links externally.
 - **How TrustVault prevents it**:
-  - Supabase bucket stays private; `SUPABASE_SERVICE_ROLE_KEY` is strictly server-side.
+  - Production stores validated file bytes privately in PostgreSQL `document_blobs` (`006_create_document_blobs.sql`, `BYTEA`) by default, or in a private Supabase bucket when `SUPABASE_*` credentials are configured (`SUPABASE_SERVICE_ROLE_KEY` stays strictly server-side).
   - `storage.js` contains no `getPublicUrl` or `createSignedUrl` calls.
   - `GET /api/documents/:id/view` and `/download` fetch bytes server-side via `downloadObject` and stream them directly with `Cache-Control: no-store, no-cache, must-revalidate, private` and `X-Content-Type-Options: nosniff`.
-- **Implementing code**: `backend/src/config/storage.js`, `backend/src/controllers/documentController.js`.
-- **Automated tests**: `TEST 1`, `TEST 2`, `TEST 4`, `TEST 9` in `backend/src/tests/security.test.js`.
+- **Implementing code**: `backend/src/config/storage.js`, `backend/src/migrations/006_create_document_blobs.sql`, `backend/src/controllers/documentController.js`.
+- **Automated tests**: `migrations.test.js` (PostgreSQL `BYTEA` round-trip) and `TEST 1`, `TEST 2`, `TEST 4`, `TEST 9` in `backend/src/tests/security.test.js`.
 
 ### 2.7 Permission Caching
 - **What can go wrong**: Caching permissions in JWT claims, Redis, or browser `localStorage` causes revoked users to retain access until TTL expiry.
@@ -78,13 +78,14 @@
 - **Implementing code**: `backend/src/services/accessService.js`.
 - **Automated tests**: `TEST 9`, `TEST 10` in `backend/src/tests/security.test.js`.
 
-### 2.8 Revocation Bypass & Concurrency Races
-- **What can go wrong**: A revoked user reuses an old document ID or races a `VIEW`/`DOWNLOAD` request concurrently with `DELETE /api/documents/:id/shares/:userId`.
+### 2.8 Revocation Bypass, Expiration & Concurrency Races
+- **What can go wrong**: A revoked or expired recipient reuses an old document ID or races a `VIEW`/`DOWNLOAD` request concurrently with `DELETE /api/documents/:id/shares/:userId`.
 - **How TrustVault prevents it**:
   - `revokeShare` locks the `document_shares` row `FOR UPDATE`, sets `permission = 'NO_ACCESS'` and `revoked_at = NOW()` transactionally, and writes a `REVOKE` audit log atomically.
+  - Optional time-limited shares (`expires_at` in `007_add_share_expiration.sql`) are checked server-side on every request inside `authorizeDocumentAccess` (`expires_at <= NOW()` returns HTTP `403`).
   - `withAuthorizedDocumentAccess` acquires a `FOR SHARE` row lock on `document_shares` inside a transaction while verifying permission, fetching content, and logging the event, strictly serializing concurrent view/download vs revocation.
-- **Implementing code**: `backend/src/controllers/shareController.js`, `backend/src/services/accessService.js`.
-- **Automated tests**: `TEST 9`, `TEST 10`, `TEST 17` in `backend/src/tests/security.test.js`.
+- **Implementing code**: `backend/src/controllers/shareController.js`, `backend/src/services/accessService.js`, `backend/src/migrations/007_add_share_expiration.sql`.
+- **Automated tests**: `sharing.test.js` (expiration test), `revocation.test.js`, and `TEST 9`, `TEST 10`, `TEST 17` in `backend/src/tests/security.test.js`.
 
 ### 2.9 Audit Log Tampering
 - **What can go wrong**: An attacker or rogue caller deletes/alters audit records, or concurrent writes fork/break the SHA-256 hash chain.
@@ -118,4 +119,4 @@
 1. **Browser-Side Retention**: Once a document is legitimately viewed or downloaded by an authorized user, TrustVault cannot technically prevent screenshots, screen recording, or local copies of bytes already delivered to the browser.
 2. **Database Superuser Access**: PostgreSQL triggers (`prevent_audit_log_mutation`) stop application-role mutations, but a compromised DB superuser could `DROP TRIGGER` and rewrite both `audit_logs` and `audit_chain_lock`. Mitigating this further requires streaming audit hashes to an external WORM store or using a separate non-superuser DB role with `REVOKE UPDATE, DELETE ON audit_logs`.
 3. **In-Memory Rate Limiting**: `express-rate-limit` uses process memory by default; horizontally scaled multi-instance deployments on Render should back it with Redis.
-4. **Environment Test Harness**: In environments without `psql`/Supabase credentials, the test suite runs against isolated WASM PostgreSQL (`@electric-sql/pglite`) and a temporary private local storage adapter; production deployments must run `npm run migrate` against managed PostgreSQL and configure real Supabase private Storage.
+4. **Environment Test Harness**: In environments without `psql`/external Postgres credentials, the test suite runs against isolated WASM PostgreSQL (`@electric-sql/pglite`) and both private local storage and PostgreSQL `BYTEA` blob storage (`document_blobs`); production deployments run `npm run migrate` against managed PostgreSQL (`001`–`007`), storing document blobs privately in PostgreSQL by default or in a private Supabase Storage bucket if configured.
