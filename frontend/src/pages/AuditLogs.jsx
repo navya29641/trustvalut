@@ -10,6 +10,7 @@ import {
   Download,
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
+import { useToast } from '../context/ToastContext';
 import { auditApi, documentsApi, extractErrorMessage } from '../services/api';
 
 const ACTION_OPTIONS = [
@@ -34,6 +35,7 @@ export default function AuditLogs() {
   const [verifying, setVerifying] = useState(false);
   const [verification, setVerification] = useState(null);
   const [error, setError] = useState('');
+  const toast = useToast();
 
   const [filters, setFilters] = useState({
     action: '',
@@ -75,8 +77,15 @@ export default function AuditLogs() {
     try {
       const { data } = await auditApi.verify();
       setVerification(data.verification);
+      if (data.verification?.valid) {
+        toast.success(`Hash chain verified (${data.verification.verifiedEntries} entries intact).`);
+      } else {
+        toast.error('Audit hash chain tampering detected!');
+      }
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to verify hash chain'));
+      const msg = extractErrorMessage(err, 'Failed to verify hash chain');
+      setError(msg);
+      toast.error(msg);
     } finally {
       setVerifying(false);
     }
@@ -110,6 +119,7 @@ export default function AuditLogs() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    toast.info(`Exported ${logs.length} audit log record(s) to JSON.`);
   };
 
   return (

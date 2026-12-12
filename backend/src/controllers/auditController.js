@@ -166,3 +166,61 @@ export async function verifyAudit(req, res, next) {
     return next(err);
   }
 }
+
+export async function getAdminOverview(req, res, next) {
+  try {
+    if (req.user.role !== 'ADMIN') {
+      return next(new AppError(403, 'Administrator access required', 'FORBIDDEN'));
+    }
+
+    const [usersRes, docsRes, sharesRes, auditRes, deniedCountRes, deniedEventsRes, verification] =
+      await Promise.all([
+        query('SELECT COUNT(*)::int AS count FROM users'),
+        query('SELECT COUNT(*)::int AS count, COALESCE(SUM(size_bytes), 0)::bigint AS total_bytes FROM documents'),
+        query(
+          `SELECT COUNT(*)::int AS count
+           FROM document_shares
+           WHERE revoked_at IS NULL
+             AND permission IN ('VIEW', 'DOWNLOAD')
+             AND (expires_at IS NULL OR expires_at > NOW())`
+        ),
+        query('SELECT COUNT(*)::int AS count FROM audit_logs'),
+        query(`SELECT COUNT(*)::int AS count FROM audit_logs WHERE status IN ('DENIED', 'FAILED')`),
+        query(
+          `SELECT al.id, al.action, al.status, al.document_id, al.created_at, al.metadata,
+                  u.email AS actor_email, d.original_filename AS document_name
+           FROM audit_logs al
+           LEFT JOIN users u ON u.id = al.actor_user_id
+           LEFT JOIN documents d ON d.id = al.document_id
+           WHERE al.status IN ('DENIED', 'FAILED')
+           ORDER BY al.seq DESC
+           LIMIT 8`
+        ),
+        verifyAuditChain(),
+      ]);
+
+    return res.status(200).json({
+      stats: {
+        totalUsers: usersRes.rows[0]?.count ?? 0,
+        totalDocuments: docsRes.rows[0]?.count ?? 0,
+        totalStorageBytes: Number(docsRes.rows[0]?.total_bytes ?? 0),
+        totalActiveShares: sharesRes.rows[0]?.count ?? 0,
+        totalAuditEntries: auditRes.rows[0]?.count ?? 0,
+        deniedEventsCount: deniedCountRes.rows[0]?.count ?? 0,
+      },
+      recentDeniedEvents: deniedEventsRes.rows.map((r) => ({
+        id: r.id,
+        action: r.action,
+        status: r.status,
+        documentId: r.document_id,
+        documentName: r.document_name || r.metadata?.fileName || null,
+        actorEmail: r.actor_email || r.metadata?.attemptedEmail || null,
+        reason: r.metadata?.reason || null,
+        createdAt: r.created_at,
+      })),
+      verification,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}

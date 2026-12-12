@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X, Search, UserPlus, ShieldAlert, Loader2, CheckCircle2, Trash2, Clock } from 'lucide-react';
 import { sharesApi, usersApi, extractErrorMessage } from '../services/api';
+import { useToast } from '../context/ToastContext';
 
 const EXPIRATION_OPTIONS = [
   { label: 'Never expires (until revoked)', value: '' },
@@ -21,6 +22,7 @@ export default function PermissionModal({ document, onClose, onUpdated }) {
   const [loadingShares, setLoadingShares] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
+  const toast = useToast();
 
   const loadShares = async () => {
     setLoadingShares(true);
@@ -79,12 +81,11 @@ export default function PermissionModal({ document, onClose, onUpdated }) {
         permission,
         expiresInHours: permission !== 'NO_ACCESS' && expiresInHours ? Number(expiresInHours) : null,
       });
-      setFeedback({
-        type: 'success',
-        message: `Updated access for ${targetEmail} to ${permission}${
-          permission !== 'NO_ACCESS' && expiresInHours ? ` (${expiresInHours}h)` : ''
-        }`,
-      });
+      const msg = `Updated access for ${targetEmail} to ${permission}${
+        permission !== 'NO_ACCESS' && expiresInHours ? ` (${expiresInHours}h)` : ''
+      }`;
+      setFeedback({ type: 'success', message: msg });
+      toast.success(msg);
       setQuery('');
       setSelectedUser(null);
       setSearchResults([]);
@@ -92,7 +93,9 @@ export default function PermissionModal({ document, onClose, onUpdated }) {
       await loadShares();
       onUpdated?.();
     } catch (err) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Failed to share document') });
+      const msg = extractErrorMessage(err, 'Failed to share document');
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -103,14 +106,15 @@ export default function PermissionModal({ document, onClose, onUpdated }) {
     setFeedback({ type: '', message: '' });
     try {
       await sharesApi.revoke(document.id, userId);
-      setFeedback({
-        type: 'success',
-        message: `Access immediately revoked for ${email}`,
-      });
+      const msg = `Access immediately revoked for ${email}`;
+      setFeedback({ type: 'success', message: msg });
+      toast.success(msg);
       await loadShares();
       onUpdated?.();
     } catch (err) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Failed to revoke access') });
+      const msg = extractErrorMessage(err, 'Failed to revoke access');
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }

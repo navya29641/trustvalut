@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../context/ToastContext';
 import { authApi, extractErrorMessage } from '../services/api';
 
 function summarizeUserAgent(ua) {
@@ -43,6 +44,7 @@ function summarizeUserAgent(ua) {
 
 export default function Profile() {
   const { user, logout } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
 
   const [sessions, setSessions] = useState([]);
@@ -77,9 +79,12 @@ export default function Profile() {
     try {
       await authApi.revokeSession(sessionId);
       setFeedback({ type: 'success', message: 'Device session revoked.' });
+      toast.success('Device session revoked.');
       await loadSessions();
     } catch (err) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Failed to revoke session') });
+      const msg = extractErrorMessage(err, 'Failed to revoke session');
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -90,16 +95,17 @@ export default function Profile() {
     setFeedback({ type: '', message: '' });
     try {
       const { data } = await authApi.revokeOtherSessions();
-      setFeedback({
-        type: 'success',
-        message:
-          data.revokedCount > 0
-            ? `Signed out ${data.revokedCount} other session(s).`
-            : 'No other active sessions found.',
-      });
+      const msg =
+        data.revokedCount > 0
+          ? `Signed out ${data.revokedCount} other session(s).`
+          : 'No other active sessions found.';
+      setFeedback({ type: 'success', message: msg });
+      toast.success(msg);
       await loadSessions();
     } catch (err) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Failed to revoke sessions') });
+      const msg = extractErrorMessage(err, 'Failed to revoke sessions');
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
     } finally {
       setBusy(false);
     }

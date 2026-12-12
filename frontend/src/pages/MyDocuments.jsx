@@ -20,6 +20,8 @@ import AppLayout from '../components/AppLayout';
 import DocumentCard, { formatBytes } from '../components/DocumentCard';
 import DocumentViewerModal from '../components/DocumentViewerModal';
 import PermissionModal from '../components/PermissionModal';
+import ConfirmModal from '../components/ConfirmModal';
+import { useToast } from '../context/ToastContext';
 import { documentsApi, extractErrorMessage } from '../services/api';
 
 export default function MyDocuments() {
@@ -35,7 +37,10 @@ export default function MyDocuments() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [viewMode, setViewMode] = useState('table');
   const [verifiedMap, setVerifiedMap] = useState({});
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const fileInputRef = useRef(null);
+  const toast = useToast();
 
   const loadDocuments = async () => {
     setLoading(true);
@@ -81,13 +86,14 @@ export default function MyDocuments() {
           setUploadProgress(Math.round((evt.loaded / evt.total) * 100));
         }
       });
-      setFeedback({
-        type: 'success',
-        message: `"${file.name}" uploaded to private storage and marked private by default.`,
-      });
+      const msg = `"${file.name}" uploaded to private storage and marked private by default.`;
+      setFeedback({ type: 'success', message: msg });
+      toast.success(msg);
       await loadDocuments();
     } catch (err) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Upload failed') });
+      const msg = extractErrorMessage(err, 'Upload failed');
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -116,28 +122,40 @@ export default function MyDocuments() {
       const { data } = await documentsApi.verifyIntegrity(doc.id);
       const v = data.verification;
       setVerifiedMap((prev) => ({ ...prev, [doc.id]: v }));
-      setFeedback({
-        type: v.valid ? 'success' : 'error',
-        message: v.valid
-          ? `SHA-256 verified for "${doc.fileName}" (${v.computedChecksum.slice(0, 12)}…)`
-          : `Integrity mismatch detected for "${doc.fileName}"!`,
-      });
+      const msg = v.valid
+        ? `SHA-256 verified for "${doc.fileName}" (${v.computedChecksum.slice(0, 12)}…)`
+        : `Integrity mismatch detected for "${doc.fileName}"!`;
+      setFeedback({ type: v.valid ? 'success' : 'error', message: msg });
+      if (v.valid) toast.success(msg);
+      else toast.error(msg);
     } catch (err) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Integrity check failed') });
+      const msg = extractErrorMessage(err, 'Integrity check failed');
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
     }
   };
 
-  const handleDelete = async (doc) => {
-    if (!window.confirm(`Permanently delete "${doc.fileName}"? Audit logs will remain preserved.`)) {
-      return;
-    }
+  const handleDeleteRequest = (doc) => {
+    setDeleteTarget(doc);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     setFeedback({ type: '', message: '' });
     try {
-      await documentsApi.delete(doc.id);
-      setFeedback({ type: 'success', message: `"${doc.fileName}" deleted.` });
+      await documentsApi.delete(deleteTarget.id);
+      const msg = `"${deleteTarget.fileName}" deleted.`;
+      setFeedback({ type: 'success', message: msg });
+      toast.success(msg);
+      setDeleteTarget(null);
       await loadDocuments();
     } catch (err) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Delete failed') });
+      const msg = extractErrorMessage(err, 'Delete failed');
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -302,7 +320,7 @@ export default function MyDocuments() {
                   onDownload={handleDownload}
                   onShare={setSharingDoc}
                   onVerify={handleVerifyIntegrity}
-                  onDelete={handleDelete}
+                  onDelete={handleDeleteRequest}
                 />
               ))}
             </div>
@@ -399,7 +417,7 @@ export default function MyDocuments() {
                               <span className="hidden xl:inline">Verify</span>
                             </button>
                             <button
-                              onClick={() => handleDelete(doc)}
+                              onClick={() => handleDeleteRequest(doc)}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/25 transition"
                               title="Delete"
                             >
@@ -433,6 +451,20 @@ export default function MyDocuments() {
           onUpdated={loadDocuments}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Permanently Delete Document"
+        message={
+          deleteTarget
+            ? `Are you sure you want to permanently delete "${deleteTarget.fileName}"? Existing sharing permissions will be removed, while tamper-evident audit logs remain preserved.`
+            : ''
+        }
+        confirmLabel="Delete Permanently"
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => !deleting && setDeleteTarget(null)}
+      />
     </AppLayout>
   );
 }

@@ -10,6 +10,7 @@ import {
   HardDrive,
   ShieldCheck,
   UploadCloud,
+  PieChart,
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import Loading from '../components/Loading';
@@ -148,6 +149,99 @@ export default function Dashboard() {
               </Link>
             </div>
           </div>
+
+          <section className="glass-panel rounded-2xl p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <PieChart className="w-4 h-4 text-violet-400" />
+              <h2 className="text-sm font-semibold text-white">Vault Posture & Activity Breakdown</h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {(() => {
+                const total = Math.max(stats.totalOwned, 1);
+                const sharedOwned = Math.min(stats.totalSharedByMe, stats.totalOwned);
+                const privateOwned = Math.max(stats.totalOwned - sharedOwned, 0);
+                const privatePct = stats.totalOwned === 0 ? 0 : Math.round((privateOwned / total) * 100);
+                const sharedPct = stats.totalOwned === 0 ? 0 : 100 - privatePct;
+
+                const events = data.recentActivity || [];
+                const okCount = events.filter((e) => e.status === 'SUCCESS').length;
+                const deniedCount = events.filter((e) => e.status === 'DENIED').length;
+                const failCount = events.filter((e) => e.status === 'FAILED').length;
+                const evTotal = Math.max(events.length, 1);
+
+                return (
+                  <>
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-300 font-medium">Document Privacy Split</span>
+                        <span className="text-slate-400">
+                          {privateOwned} private • {sharedOwned} shared
+                        </span>
+                      </div>
+                      <div className="h-3 rounded-full bg-slate-900 border border-slate-800 overflow-hidden flex">
+                        <div
+                          style={{ width: `${privatePct}%` }}
+                          className="bg-gradient-to-r from-emerald-500 to-teal-400 transition-all"
+                          title={`Private: ${privateOwned}`}
+                        />
+                        <div
+                          style={{ width: `${sharedPct}%` }}
+                          className="bg-gradient-to-r from-violet-500 to-indigo-500 transition-all"
+                          title={`Shared: ${sharedOwned}`}
+                        />
+                      </div>
+                      <div className="flex items-center gap-4 text-[11px] text-slate-400">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                          Strictly Private ({privatePct}%)
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-violet-400" />
+                          Actively Shared ({sharedPct}%)
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-300 font-medium">Recent Event Outcomes</span>
+                        <span className="text-slate-400">{events.length} recent events</span>
+                      </div>
+                      <div className="h-3 rounded-full bg-slate-900 border border-slate-800 overflow-hidden flex">
+                        <div
+                          style={{ width: `${Math.round((okCount / evTotal) * 100)}%` }}
+                          className="bg-emerald-500 transition-all"
+                        />
+                        <div
+                          style={{ width: `${Math.round((deniedCount / evTotal) * 100)}%` }}
+                          className="bg-amber-400 transition-all"
+                        />
+                        <div
+                          style={{ width: `${Math.round((failCount / evTotal) * 100)}%` }}
+                          className="bg-rose-500 transition-all"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-400">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                          Authorized ({okCount})
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-amber-400" />
+                          Blocked / Denied ({deniedCount})
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-rose-500" />
+                          Failed ({failCount})
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <section className="glass-panel rounded-2xl p-5">

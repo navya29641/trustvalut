@@ -85,6 +85,7 @@ export const usersApi = {
 export const auditApi = {
   list: (params) => api.get('/audit', { params }),
   verify: () => api.get('/audit/verify'),
+  adminOverview: () => api.get('/audit/admin-overview'),
 };
 
 export default api;

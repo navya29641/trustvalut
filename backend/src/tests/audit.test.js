@@ -63,6 +63,17 @@ describe('Tamper-Evident Audit Logging', () => {
     expect(directVerify.valid).toBe(true);
   });
 
+  it('restricts /api/audit/admin-overview to ADMIN role and allows promoted admin', async () => {
+    const denied = await otherUser.agent.get('/api/audit/admin-overview');
+    expect(denied.status).toBe(403);
+
+    await query("UPDATE users SET role = 'ADMIN' WHERE id = $1", [owner.user.id]);
+    const allowed = await owner.agent.get('/api/audit/admin-overview');
+    expect(allowed.status).toBe(200);
+    expect(allowed.body.stats.totalUsers).toBeGreaterThanOrEqual(2);
+    expect(allowed.body.verification.valid).toBe(true);
+  });
+
   it('rejects UPDATE and DELETE at the database trigger layer', async () => {
     await expect(query("UPDATE audit_logs SET action = 'TAMPERED' WHERE seq = 1")).rejects.toThrow(
       /append-only/i

@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth';
 
 export default function Navbar({ title, subtitle, onMenuClick }) {
   const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
 
   return (
     <header className="sticky top-0 z-30 glass-panel border-b border-slate-800/80 px-4 sm:px-6 lg:px-8 py-4">
@@ -41,7 +42,18 @@ export default function Navbar({ title, subtitle, onMenuClick }) {
                 {user.name?.slice(0, 2) || 'TV'}
               </div>
               <div className="hidden md:block text-left">
-                <div className="text-xs font-semibold text-slate-100 leading-tight">{user.name}</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-100 leading-tight">{user.name}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                      isAdmin
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                        : 'bg-violet-500/20 text-violet-300 border border-violet-500/30'
+                    }`}
+                  >
+                    {isAdmin ? 'ADMIN' : 'OWNER'}
+                  </span>
+                </div>
                 <div className="text-[11px] text-slate-400 leading-tight">{user.email}</div>
               </div>
             </Link>
